@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Micromouse 15×15 — Minimalist Simulator</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <h1>Micromouse <span>15×15</span></h1>
+    </div>
+
+    <div class="run-controls">
+      <select id="runModeSelect" title="Mode Operasi Robot">
+        <option value="explore">Mode: Eksplorasi + Auto Fast-Run</option>
+        <option value="fastrun">Mode: Fast-Run Langsung (Peta Terbuka)</option>
+      </select>
+      <button id="btnStart" class="btn primary">Mulai</button>
+      <button id="btnPause" class="btn">Jeda</button>
+      <button id="btnResetRobot" class="btn">Reset Posisi</button>
+    </div>
+
+    <div class="status-pill" id="simStatus">SIAP</div>
+  </header>
+
+  <main class="workspace">
+    <!-- KOLOM KIRI: ARENA 15x15 & GRAFIK TELEMETRI -->
+    <section class="left-pane">
+      <div class="card toolbar-card">
+        <div class="tool-group">
+          <span class="label">Editor:</span>
+          <button class="tool-btn active" data-tool="wall">Tembok</button>
+          <button class="tool-btn" data-tool="start">Start</button>
+          <button class="tool-btn" data-tool="finish">Finish</button>
+        </div>
+
+        <div class="tool-group">
+          <span class="label">Hadap Start:</span>
+          <select id="startDirSelect">
+            <option value="0">Utara (↑)</option>
+            <option value="1">Timur (→)</option>
+            <option value="2">Selatan (↓)</option>
+            <option value="3">Barat (←)</option>
+          </select>
+          <select id="goalSizeSelect" title="Ukuran Area Finish">
+            <option value="2">Finish 2×2</option>
+            <option value="1">Finish 1×1</option>
+          </select>
+        </div>
+
+        <div class="tool-group">
+          <select id="presetSelect">
+            <option value="classic">Preset: Maze Klasik</option>
+            <option value="zigzag">Preset: Lorong Zig-Zag</option>
+            <option value="open">Preset: Arena Terbuka</option>
+            <option value="empty">Preset: Kosongkan Tembok</option>
+          </select>
+        </div>
+
+        <div class="tool-group save-inline">
+          <input type="text" id="mapNameInput" placeholder="Nama peta..." value="Arena Uji 01" />
+          <button id="btnSaveMapTop" class="btn">Simpan Peta</button>
+        </div>
+      </div>
+
+      <div class="card canvas-card">
+        <canvas id="mazeCanvas" width="630" height="630"></canvas>
+        <div class="canvas-legend">
+          <span><i class="swatch wall-known"></i> Tembok Terdeteksi</span>
+          <span><i class="swatch wall-unknown"></i> Tembok Belum Terpetakan</span>
+          <span><i class="swatch route-line"></i> Rute Terhitung</span>
+          <label class="inline-check">
+            <input type="checkbox" id="chkShowFlood" checked /> Tampilkan Nilai Flood-Fill
+          </label>
+          <label class="inline-check">
+            <input type="checkbox" id="chkShowRoute" checked /> Tampilkan Rute & Nomor Langkah
+          </label>
+        </div>
+      </div>
+
+      <div class="card telemetry-card">
+        <div class="card-header">
+          <h2>Telemetri PID & Kecepatan Real-Time</h2>
+          <div class="telemetry-stats">
+            <span>Waktu: <strong id="statTime">0.00 s</strong></span>
+            <span>Kecepatan: <strong id="statVel">0 mm/s</strong></span>
+            <span>Max Overshoot: <strong id="statOvershoot">0.0°</strong></span>
+          </div>
+        </div>
+        <canvas id="scopeCanvas" width="630" height="120"></canvas>
+      </div>
+    </section>
+
+    <!-- KOLOM KANAN: SENSOR, FISIKA PID, HITUNG RUTE, SIMPAN PETA & BACKUP -->
+    <aside class="right-pane">
+      <!-- 1. PEMBACAAN 4 SENSOR JARAK -->
+      <div class="card">
+        <div class="card-header">
+          <h2>4 Sensor Jarak (IR / ToF)</h2>
+          <span class="mono-tag" id="sensorDiff">FL−FR: 0 mm</span>
+        </div>
+        <div class="sensor-grid">
+          <div class="sensor-box">
+            <span class="s-name">Kiri (L)</span>
+            <strong class="s-val" id="valSensorL">-- mm</strong>
+            <div class="s-bar"><div id="barSensorL"></div></div>
+          </div>
+          <div class="sensor-box">
+            <span class="s-name">Depan Kiri (FL)</span>
+            <strong class="s-val" id="valSensorFL">-- mm</strong>
+            <div class="s-bar"><div id="barSensorFL"></div></div>
+          </div>
+          <div class="sensor-box">
+            <span class="s-name">Depan Kanan (FR)</span>
+            <strong class="s-val" id="valSensorFR">-- mm</strong>
+            <div class="s-bar"><div id="barSensorFR"></div></div>
+          </div>
+          <div class="sensor-box">
+            <span class="s-name">Kanan (R)</span>
+            <strong class="s-val" id="valSensorR">-- mm</strong>
+            <div class="s-bar"><div id="barSensorR"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. HITUNG RUTE (ROUTE CALCULATOR) -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Hitung Rute (Start → Finish)</h2>
+          <span class="badge" id="routeStatusBadge">TERHUBUNG</span>
+        </div>
+        <div class="row-controls">
+          <select id="routeCriteriaSelect">
+            <option value="fastest">Kriteria: Waktu Tercepat (Minim Belok)</option>
+            <option value="shortest">Kriteria: Jarak Terpendek (Minim Sel)</option>
+          </select>
+          <button id="btnCalcRoute" class="btn primary">Hitung Rute</button>
+        </div>
+
+        <div class="route-metrics">
+          <div class="metric">
+            <span>Langkah</span>
+            <strong id="routeSteps">0 sel</strong>
+          </div>
+          <div class="metric">
+            <span>Jarak</span>
+            <strong id="routeDist">0.00 m</strong>
+          </div>
+          <div class="metric">
+            <span>Belokan</span>
+            <strong id="routeTurns">0×90° | 0×180°</strong>
+          </div>
+          <div class="metric">
+            <span>Est. Waktu</span>
+            <strong id="routeEstTime">0.00 s</strong>
+          </div>
+        </div>
+        <div class="turn-sequence" id="routeSequenceBox">Klik "Hitung Rute" untuk menganalisis lintasan.</div>
+      </div>
+
+      <!-- 3. BEBAN (PAYLOAD), KECEPATAN & MODE BELOK -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Beban, Kecepatan & Mode Belok</h2>
+          <span class="mono-tag" id="totalMassLabel">Total: 150 g</span>
+        </div>
+
+        <div class="control-row">
+          <label>Beban Tambahan (Payload): <strong id="lblPayload">0 g</strong></label>
+          <input type="range" id="rngPayload" min="0" max="500" step="10" value="0" />
+        </div>
+
+        <div class="control-row">
+          <label>Kecepatan Target: <strong id="lblSpeed">450 mm/s</strong></label>
+          <input type="range" id="rngSpeed" min="150" max="1000" step="25" value="450" />
+        </div>
+
+        <div class="control-row">
+          <label>Akselerasi Motor: <strong id="lblAccel">1200 mm/s²</strong></label>
+          <input type="range" id="rngAccel" min="400" max="3000" step="100" value="1200" />
+        </div>
+
+        <div class="control-row">
+          <label>Mode Belok:</label>
+          <div class="segmented" id="turnModeGroup">
+            <button type="button" class="seg-btn active" data-turn="pivot">Patah-Patah (Pivot)</button>
+            <button type="button" class="seg-btn" data-turn="smooth">U-Turn / Melengkung</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. KONTROL PID -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Kontrol PID (Heading & Wall-Centering)</h2>
+          <button id="btnAutoTune" class="btn small" title="Sesuaikan PID otomatis terhadap beban saat ini">Auto-Tune Beban</button>
+        </div>
+
+        <div class="control-row">
+          <label>Kp (Proportional): <strong id="lblKp">3.20</strong></label>
+          <input type="range" id="rngKp" min="0.5" max="10.0" step="0.1" value="3.2" />
+        </div>
+
+        <div class="control-row">
+          <label>Ki (Integral): <strong id="lblKi">0.05</strong></label>
+          <input type="range" id="rngKi" min="0.00" max="1.00" step="0.01" value="0.05" />
+        </div>
+
+        <div class="control-row">
+          <label>Kd (Derivative / Redaman): <strong id="lblKd">0.45</strong></label>
+          <input type="range" id="rngKd" min="0.00" max="2.50" step="0.05" value="0.45" />
+        </div>
+      </div>
+
+      <!-- 5. SIMPAN PETA (MAP LIBRARY) -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Simpan Peta (15×15 Library)</h2>
+          <span class="mono-tag" id="savedMapCount">0 peta</span>
+        </div>
+        <div id="mapLibraryList" class="map-list"></div>
+      </div>
+
+      <!-- 6. BACKUP HASIL SIMULASI & RIWAYAT RUN -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Backup & Riwayat Hasil Simulasi</h2>
+        </div>
+        <div class="backup-actions">
+          <button id="btnBackupJson" class="btn">Backup JSON</button>
+          <button id="btnRestoreJson" class="btn">Restore JSON</button>
+          <button id="btnExportCsv" class="btn">Export CSV</button>
+          <input type="file" id="fileRestoreInput" accept=".json" hidden />
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Waktu</th>
+                <th>Beban</th>
+                <th>Belok</th>
+                <th>Overshoot</th>
+              </tr>
+            </thead>
+            <tbody id="historyTableBody">
+              <tr><td colspan="5" class="empty-row">Belum ada riwayat selesai.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Urutan pemuatan modul JavaScript -->
+  <script src="js/config.js"></script>
+  <script src="js/maze.js"></script>
+  <script src="js/route-planner.js"></script>
+  <script src="js/sensors.js"></script>
+  <script src="js/physics-pid.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
