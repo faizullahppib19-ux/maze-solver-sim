@@ -168,14 +168,15 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('chkShowRoute').onchange = (e) => { AppState.showRoute = e.target.checked; };
 
   // Kontrol Simulasi
-  document.getElementById('btnStart').onclick = () => {
+document.getElementById('btnStart').onclick = () => {
     AppState.runMode = document.getElementById('runModeSelect').value;
     MazeManager.syncKnownWallsIfFastRun();
+    SensorSystem.update(RobotPhysics.state); // <-- Tambahkan baris ini
     AppState.isRunning = true;
     AppState.isPaused = false;
     document.getElementById('simStatus').textContent = 'BERJALAN';
   };
-
+  
   document.getElementById('btnPause').onclick = () => {
     AppState.isPaused = !AppState.isPaused;
     document.getElementById('simStatus').textContent = AppState.isPaused ? 'JEDA' : 'BERJALAN';
