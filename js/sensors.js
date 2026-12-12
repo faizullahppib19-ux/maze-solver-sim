@@ -62,32 +62,52 @@ const SensorSystem = {
     return this.readings;
   },
 
-  mapWallsFromSensors(robot) {
-    const cx = Math.floor(robot.x / CONFIG.CELL_MM);
-    const cy = Math.floor(robot.y / CONFIG.CELL_MM);
-    if (cx < 0 || cy < 0 || cx >= CONFIG.GRID_SIZE || cy >= CONFIG.GRID_SIZE) return;
+ mapWallsFromSensors(robot) {
+    const C = CONFIG.CELL_MM;
+    const N = CONFIG.GRID_SIZE;
+    const cx = Math.floor(robot.x / C);
+    const cy = Math.floor(robot.y / C);
+    if (cx < 0 || cy < 0 || cx >= N || cy >= N) return;
 
     const dir = robot.dir;
+    const vec = CONFIG.DIR_VECTORS[dir];
     const frontBit = [1, 2, 4, 8][dir];
     const leftBit  = [8, 1, 2, 4][dir];
     const rightBit = [2, 4, 8, 1][dir];
 
-    const frontAvg = (this.readings.FL + this.readings.FR) / 2;
     let updated = false;
 
-    if (frontAvg < 110 && (MazeManager.knownWalls[cy][cx] & frontBit) === 0) {
-      MazeManager.setWall(MazeManager.knownWalls, cx, cy, frontBit, true);
-      updated = true;
+    // 1. Deteksi Tembok Depan (bisa mendeteksi di sel saat ini maupun 1-2 sel di depan)
+    const frontAvg = (this.readings.FL + this.readings.FR) / 2;
+    if (frontAvg < CONFIG.SENSOR_MAX_MM - 10) {
+      // Hitung titik pantul tembok di depan robot
+      const hitDist = frontAvg + 42; // 42mm = offset sensor dari pusat robot
+      const hitX = robot.x + Math.cos(robot.angle) * hitDist;
+      const hitY = robot.y + Math.sin(robot.angle) * hitDist;
+
+      // Sel tepat sebelum tembok tersebut
+      const wallCellX = Math.floor((hitX - vec.dx * 10) / C);
+      const wallCellY = Math.floor((hitY - vec.dy * 10) / C);
+
+      if (wallCellX >= 0 && wallCellY >= 0 && wallCellX < N && wallCellY < N) {
+        if ((MazeManager.knownWalls[wallCellY][wallCellX] & frontBit) === 0) {
+          MazeManager.setWall(MazeManager.knownWalls, wallCellX, wallCellY, frontBit, true);
+          updated = true;
+        }
+      }
     }
-    if (this.readings.L < 105 && (MazeManager.knownWalls[cy][cx] & leftBit) === 0) {
+
+    // 2. Deteksi Tembok Kiri (L) & Kanan (R) pada sel saat ini
+    if (this.readings.L < 120 && (MazeManager.knownWalls[cy][cx] & leftBit) === 0) {
       MazeManager.setWall(MazeManager.knownWalls, cx, cy, leftBit, true);
       updated = true;
     }
-    if (this.readings.R < 105 && (MazeManager.knownWalls[cy][cx] & rightBit) === 0) {
+    if (this.readings.R < 120 && (MazeManager.knownWalls[cy][cx] & rightBit) === 0) {
       MazeManager.setWall(MazeManager.knownWalls, cx, cy, rightBit, true);
       updated = true;
     }
 
-    if (updated) MazeManager.computeFloodFill(MazeManager.knownWalls);
-  }
-};
+    if (updated) {
+      MazeManager.computeFloodFill(MazeManager.knownWalls);
+    }
+  };
